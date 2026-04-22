@@ -1,80 +1,93 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Depends, HTTPException
+from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List
+import models
+from database import engine, get_db
 
-app = FastAPI(title="SMAT API")
+# CRITICAL: CREACIÓN DE LA BASE DE DATOS Y TABLAS
+# Esta línea crea el archivo 'smat.db' y las tablas al iniciar el servidor
+models.Base.metadata.create_all(bind=engine)
 
-# Modelos
-class Estacion(BaseModel):
+app = FastAPI(title="SMAT Persistente - Lab 03")
+
+# --- Esquemas de Pydantic (Validación de entrada) ---
+class EstacionCreate(BaseModel):
     id: int
     nombre: str
     ubicacion: str
 
-class Lectura(BaseModel):
+class LecturaCreate(BaseModel):
     estacion_id: int
     valor: float
 
-# Bases de datos en memoria
-db_estaciones = []
-db_lecturas = []
+# --- ENDPOINTS ---
 
 @app.post("/estaciones/", status_code=201)
-async def crear_estacion(estacion: Estacion):
-    db_estaciones.append(estacion)
-    return {"msj": "Estación creada", "data": estacion}
-
-@app.get("/estaciones/", response_model=List[Estacion])
-async def listar_estaciones():
-    return db_estaciones
+def crear_estacion(estacion: EstacionCreate, db: Session = Depends(get_db)):
+    """Guarda una estación en la base de datos SQL."""
+    nueva_estacion = models.EstacionDB(
+        id=estacion.id, 
+        nombre=estacion.nombre,
+        ubicacion=estacion.ubicacion
+    )
+    db.add(nueva_estacion)
+    db.commit()
+    db.refresh(nueva_estacion)
+    return {"msj": "Estación guardada en DB", "data": nueva_estacion}
 
 @app.post("/lecturas/", status_code=201)
-async def registrar_lectura(lectura: Lectura):
-    # Validación: La estación debe existir para recibir lecturas
-    if not any(e.id == lectura.estacion_id for e in db_estaciones):
-        raise HTTPException(status_code=404, detail="Estación no registrada")
-    db_lecturas.append(lectura)
-    return {"status": "Lectura recibida"}
+def registrar_lectura(lectura: LecturaCreate, db: Session = Depends(get_db)):
+    """Registra una lectura validando que la estación existe en SQL."""
+    estacion = db.query(models.EstacionDB).filter(models.EstacionDB.id == lectura.estacion_id).first()
+    
+    if not estacion:
+        raise HTTPException(status_code=404, detail="Estación no existe")
+    
+    nueva_lectura = models.LecturaDB(
+        valor=lectura.valor,
+        estacion_id=lectura.estacion_id
+    )
+    db.add(nueva_lectura)
+    db.commit()
+    return {"status": "Lectura guardada en DB"}
 
 @app.get("/estaciones/{id}/riesgo")
-async def obtener_riesgo(id: int):
-    # 1. Validar que la estación exista (Error 404) 
-    estacion_existe = any(e.id == id for e in db_estaciones)
-    if not estacion_existe:
-        raise HTTPException(status_code=404, detail="Estación no encontrada")
-
-    # 2. Buscar lecturas de esta estación 
-    lecturas = [l for l in db_lecturas if l.estacion_id == id]
-    if not lecturas:
+def obtener_riesgo(id: int, db: Session = Depends(get_db)):
+    """Calcula el riesgo consultando la última lectura desde SQL."""
+    # Buscar última lectura de la estación por ID
+    ultima = db.query(models.LecturaDB).filter(models.LecturaDB.estacion_id == id).order_by(models.LecturaDB.id.desc()).first()
+    
+    if not ultima:
         return {"id": id, "nivel": "SIN DATOS", "valor": 0}
 
-    # 3. Motor de Reglas (Lógica de Alerta) 
-    ultima_lectura = lecturas[-1].valor
-    if ultima_lectura > 20.0:
-        nivel = "PELIGRO" 
-    elif ultima_lectura > 10.0:
-        nivel = "ALERTA" 
+    if ultima.valor > 20.0:
+        nivel = "PELIGRO"
+    elif ultima.valor > 10.0:
+        nivel = "ALERTA"
     else:
-        nivel = "NORMAL" 
+        nivel = "NORMAL"
 
-    return {"id": id, "valor": ultima_lectura, "nivel": nivel}
+    return {"id": id, "valor": ultima.valor, "nivel": nivel}
 
 @app.get("/estaciones/{id}/historial")
-async def obtener_historial(id: int):
-    # PASO 1: Verificar si la estación existe en db_estaciones
-    if not any(e.id == id for e in db_estaciones):
+def obtener_historial(id: int, db: Session = Depends(get_db)):
+    """RETO: Historial y promedios usando consultas SQL."""
+    # Verificar si la estación existe
+    estacion = db.query(models.EstacionDB).filter(models.EstacionDB.id == id).first()
+    if not estacion:
         raise HTTPException(status_code=404, detail="Estación no encontrada")
 
-    # PASO 2: Filtrar las lecturas de db_lecturas que coincidan con el id
-    # CORRECCIÓN: Se usa l.estacion_id para que coincida con el modelo Lectura
-    valores = [l.valor for l in db_lecturas if l.estacion_id == id]
+    # Consulta SQL filtrada
+    lecturas_db = db.query(models.LecturaDB).filter(models.LecturaDB.estacion_id == id).all()
     
-    # PASO 3: Calcular el promedio (usando la validación del punto 2)
+    valores = [l.valor for l in lecturas_db]
     conteo = len(valores)
     promedio = sum(valores) / conteo if conteo > 0 else 0.0
 
-    # PASO 4: Retornar el JSON con la estructura solicitada
     return {
         "estacion_id": id,
+        "fuente": "SQLite",
         "lecturas": valores,
         "conteo": conteo,
         "promedio": round(promedio, 2)
