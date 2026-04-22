@@ -27,13 +27,13 @@ async def crear_estacion(estacion: Estacion):
 async def listar_estaciones():
     return db_estaciones
 
-# @app.post("/lecturas/", status_code=201)
-# async def registrar_lectura(lectura: Lectura):
-#     # Validación: La estación debe existir para recibir lecturas
-#     if not any(e.id == lectura.estacion_id for e in db_estaciones):
-#         raise HTTPException(status_code=404, detail="Estación no registrada")
-#     db_lecturas.append(lectura)
-#     return {"status": "Lectura recibida"}
+@app.post("/lecturas/", status_code=201)
+async def registrar_lectura(lectura: Lectura):
+    # Validación: La estación debe existir para recibir lecturas
+    if not any(e.id == lectura.estacion_id for e in db_estaciones):
+        raise HTTPException(status_code=404, detail="Estación no registrada")
+    db_lecturas.append(lectura)
+    return {"status": "Lectura recibida"}
 
 @app.get("/estaciones/{id}/riesgo")
 async def obtener_riesgo(id: int):
