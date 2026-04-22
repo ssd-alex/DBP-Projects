@@ -27,10 +27,13 @@ async def crear_estacion(estacion: Estacion):
 async def listar_estaciones():
     return db_estaciones
 
-@app.post("/lecturas/", status_code=201)
-async def registrar_lectura(lectura: Lectura):
-    db_lecturas.append(lectura)
-    return {"status": "Lectura recibida"}
+# @app.post("/lecturas/", status_code=201)
+# async def registrar_lectura(lectura: Lectura):
+#     # Validación: La estación debe existir para recibir lecturas
+#     if not any(e.id == lectura.estacion_id for e in db_estaciones):
+#         raise HTTPException(status_code=404, detail="Estación no registrada")
+#     db_lecturas.append(lectura)
+#     return {"status": "Lectura recibida"}
 
 @app.get("/estaciones/{id}/riesgo")
 async def obtener_riesgo(id: int):
@@ -57,21 +60,19 @@ async def obtener_riesgo(id: int):
 
 @app.get("/estaciones/{id}/historial")
 async def obtener_historial(id: int):
-    # 1. Verificar si la estación existe (Requisito 404)
+    # PASO 1: Verificar si la estación existe en db_estaciones
     if not any(e.id == id for e in db_estaciones):
         raise HTTPException(status_code=404, detail="Estación no encontrada")
 
-    # 2. Filtrar solo los valores de las lecturas que pertenecen a esta estación
+    # PASO 2: Filtrar las lecturas de db_lecturas que coincidan con el id
+    # CORRECCIÓN: Se usa l.estacion_id para que coincida con el modelo Lectura
     valores = [l.valor for l in db_lecturas if l.estacion_id == id]
     
-    # 3. Calcular el promedio evitando el error de división por cero
+    # PASO 3: Calcular el promedio (usando la validación del punto 2)
     conteo = len(valores)
-    if conteo > 0:
-        promedio = sum(valores) / conteo
-    else:
-        promedio = 0.0
+    promedio = sum(valores) / conteo if conteo > 0 else 0.0
 
-    # 4. Retornar el JSON con la estructura solicitada
+    # PASO 4: Retornar el JSON con la estructura solicitada
     return {
         "estacion_id": id,
         "lecturas": valores,
