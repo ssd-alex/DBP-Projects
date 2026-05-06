@@ -1,7 +1,8 @@
+from . import models
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 # Usamos el punto (.) para importaciones relativas dentro del paquete 'app'
-from . import models, schemas
+from . import schemas
 
 def obtener_estacion(db: Session, estacion_id: int):
     """Busca una estación por su ID en la base de datos."""

@@ -1,9 +1,10 @@
+from . import auth, crud, models
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
 # IMPORTACIONES RELATIVAS (Obligatorias para arquitectura modular)
-from . import models, schemas, crud, auth
+from . import schemas
 from .database import engine, get_db
 
 # Crear las tablas en smat.db al iniciar
